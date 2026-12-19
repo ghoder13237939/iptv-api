@@ -12,7 +12,7 @@ on:
     - cron: '0 22,10 * * *'  # 每天北京时间 6:00 和 18:00 自动运行
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: playlist-release-${{ github.repository }}
