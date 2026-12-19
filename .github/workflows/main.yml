@@ -281,10 +281,11 @@ jobs:
             --notes-file /tmp/notes.md \
             --prerelease
           
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v4
+      - name: Upload generated outputs
+        uses: actions/upload-artifact@v4
         with:
-          path: output
+          name: generated-outputs  # 这个名字必须和下游下载的名字完全一致！
+          path: output             # 确保这是你实际生成文件的文件夹路径
 
   deploy:
     needs: generate
