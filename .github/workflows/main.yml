@@ -52,6 +52,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          # 注意：这里必须改成 pages-site！
+          name: playlist-release-assets-${{ needs.generate.outputs.release_tag }}
+          # 注意：这里必须改成 pages-site！
+          path: pages-site
 
 
       - name: Setup Pages
@@ -60,7 +67,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: output
+          path: pages-site
 
       - name: Deploy to GitHub Pages
         id: deployment
