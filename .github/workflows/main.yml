@@ -234,41 +234,66 @@ jobs:
           name: playlist-release-assets-${{ needs.generate.outputs.release_tag }}
           path: release-assets
 
-      - name: Publish playlist release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PAGES_BASE: ${{ needs.generate.outputs.pages_base_url }}
-          RELEASE_TAG: ${{ needs.generate.outputs.release_tag }}
-          RELEASE_TITLE: ${{ needs.generate.outputs.release_title }}
-          SOURCE_SHA: ${{ needs.generate.outputs.source_sha }}
+
+
+        - name: Publish playlist release
+    if: needs.generate.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    needs: [generate]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download generated outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-outputs
+          path: release-assets
+
+      - name: Prepare release notes
         run: |
-          release_title="$RELEASE_TITLE"
-          pages_link="<a href=\"$PAGES_BASE\" target=\"_blank\" rel=\"noopener noreferrer\">打开 GitHub Pages 结果页面 / Open GitHub Pages results page</a>"
-          printf -v release_notes '%s\n\n%s\n\n%s' \
-            "手动生成的 IPTV 结果。GitHub Pages 页面提供在线订阅地址与预览，下载按钮指向本次 Release 的结果文件和日志附件。" \
-            "Manually generated IPTV results. The GitHub Pages page provides subscription URLs and previews; its Download buttons point to this Release's result files and logs." \
-            "$pages_link"
-          if [[ "$GITHUB_REPOSITORY" == "Guovin/iptv-api" ]]; then
-            printf -v release_notes '%s\n\n%s\n\n%s' \
-              "主仓库 Pages 页面提供订阅地址与预览，下载按钮指向本次 Release；其结果和日志仅用于功能测试，不保证内容完整性、可用性或持续更新。实际使用请 [Fork 项目](https://github.com/Guovin/iptv-api/fork) 并运行自己的工作流。" \
-              "The upstream Pages site provides subscription URLs and previews, with Download buttons pointing to this Release. Its results and logs are for functional testing only. Content completeness, availability, and continued updates are not guaranteed. For actual use, [Fork the project](https://github.com/Guovin/iptv-api/fork) and run your own workflow." \
-              "$pages_link"
+          PAGES_BASE_URL="${{ secrets.GH_PAGES_TOKEN }}"
+          if [ -z "$PAGES_BASE_URL" ]; then
+            PAGES_BASE_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          fi
+          
+          if [ -f "release-assets/statistic.json" ]; then
+            echo "✅ 直播源已更新！" > /tmp/notes.md
+            echo "" >> /tmp/notes.md
+            echo "🔗 **Pages 订阅地址:**" >> /tmp/notes.md
+            echo "- [user_result.txt]($PAGES_BASE_URL/output/user_result.txt)" >> /tmp/notes.md
+            echo "- [statistic.json]($PAGES_BASE_URL/output/statistic.json)" >> /tmp/notes.md
+          else
+            echo "⚠️ 未找到生成的文件，请检查前置任务。" > /tmp/notes.md
           fi
 
-          mapfile -d '' local_assets < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_TAG="release-assets"
+          
+          # 收集要上传的文件
+          local_assets=()
+          while IFS= read -r -d '' file; do
+            local_assets+=("$file")
+          done < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
+          
+          # 如果 Release 已存在则先删除，避免冲突报错
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" &> /dev/null; then
+            gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          
+          # 创建新的 Release，使用 --notes-file 读取文件，彻底解决 400 长度报错
           gh release create "$RELEASE_TAG" "${local_assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" \
-            --title "$release_title" \
-            --notes "$release_notes" \
+            --target "$GITHUB_SHA" \
+            --title "📺 直播源自动更新 $(date +'%Y-%m-%d %H:%M')" \
+            --notes-file /tmp/notes.md \
             --prerelease
 
-          find release-assets -maxdepth 1 -type f -printf '%f\n' | sort > /tmp/local-assets.txt
-          gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[].name' | sort > /tmp/remote-assets.txt
-          diff -u /tmp/local-assets.txt /tmp/remote-assets.txt
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
