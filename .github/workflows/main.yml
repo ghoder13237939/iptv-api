@@ -44,7 +44,6 @@ jobs:
   deploy:
     needs: generate
     runs-on: ubuntu-latest
-    # 【关键权限】：必须加上这两行，否则 deploy 会秒退
     permissions:
       pages: write
       id-token: write
@@ -52,20 +51,20 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-
-
-
+      # 注意：上面那个 Download 的步骤已经被我们彻底删掉了！
+      
       - name: Setup Pages
-        uses: actions/configure-pages@v4
+        uses: actions/configure-pages@v5  # 升级到 v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4  # 升级到 v4，不要用 v3！
         with:
-          path: pages-site
+          path: output
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
 
   # 3. 发布 Release
   publish-release:
