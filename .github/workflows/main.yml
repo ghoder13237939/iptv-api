@@ -7,7 +7,8 @@ name: Generate playlist manually
 # ⚠️NOTICE: Do NOT add `on: schedule` cron triggers in forked repositories.
 # Publish generated results only through a Pages artifact, a per-run release, or an external endpoint; never commit them to Git.
 # Use Docker, the CLI, the GUI, or external object storage for frequent or scheduled runs.
-
+permissions:
+  contents: write
 on:
   schedule:
     - cron: '0 22,10 * * *'  # 每天北京时间 6:00 和 18:00 自动运行
@@ -295,3 +296,9 @@ jobs:
           git add output/
           git commit -m "Auto update IPTV result" || echo "No changes to commit"
           git push
+      - name: Commit and push if changed
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add output/
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto update IPTV result" && git push)
