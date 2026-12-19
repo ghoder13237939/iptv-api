@@ -40,6 +40,29 @@ jobs:
           name: generated-outputs
           path: output
 
+  jobs:
+  # 1. 生成任务（你原来的生成逻辑，最后加上正确的通用上传）
+  generate:
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.check.outputs.has_changes }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 这里保留你原来生成文件和检查是否有更新的代码（比如 id: check 的那几步）
+      # ... (你的原有生成逻辑) ...
+
+      # 【修复点】：使用通用的 upload-artifact，并统一命名为 generated-outputs
+      - name: Upload generated outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-outputs
+          path: output
+
   # 2. 部署到 GitHub Pages
   deploy:
     needs: generate
