@@ -59,7 +59,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4  # 升级到 v4，不要用 v3！
         with:
-          path: pages-site
+          path: output
 
       - name: Deploy to GitHub Pages
         id: deployment
