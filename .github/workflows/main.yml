@@ -9,8 +9,9 @@ name: Generate playlist manually
 # Use Docker, the CLI, the GUI, or external object storage for frequent or scheduled runs.
 
 on:
+  schedule:
+    - cron: '0 22,10 * * *'  # 每天北京时间 6:00 和 18:00 自动运行
   workflow_dispatch:
-
 permissions:
   contents: read
 
