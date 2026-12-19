@@ -232,9 +232,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: playlist-release-assets-${{ needs.generate.outputs.release_tag }}
-          path: release-assets
-
-
+          path: release-assets                            
 
         - name: Publish playlist release
     if: needs.generate.outputs.has_changes == 'true'
@@ -293,7 +291,7 @@ jobs:
             --title "📺 直播源自动更新 $(date +'%Y-%m-%d %H:%M')" \
             --notes-file /tmp/notes.md \
             --prerelease
-
+          
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
