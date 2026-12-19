@@ -77,11 +77,6 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Download generated outputs
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-outputs
-          path: release-assets
 
       - name: Create GitHub Release
         env:
