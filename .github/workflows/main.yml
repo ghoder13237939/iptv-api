@@ -1,15 +1,30 @@
-name: Generate playlist manually
+name: Update playlist
 
-# ⚠️注意：请不要在 fork 的仓库中添加 `on: schedule` 定时任务（cron）。
-# 生成结果只能通过 Pages Artifact、每次运行独立的 Release 或外部端点发布，不得提交回 Git。
-# 如需要频繁更新或定时执行，请使用 Docker、命令行、GUI 或外部对象存储。
+# 本文件由上游 Guovin/iptv-api 的 .github/workflows/main.yml 改写而来，改动仅有三处：
+#   1) 触发方式：在 workflow_dispatch 之外，加入每天固定时间运行的 schedule 定时任务（见下方 on.schedule）。
+#   2) 取消「每次运行创建一个 Release」：删除 publish-release job、删除 upload-artifact/download-artifact 中转，
+#      生成物只通过 GitHub Pages 部署发布，不再往 Releases 里堆记录。
+#      （因此本工作流不再需要 contents: write 权限，也不需要在仓库设置里把 Workflow permissions 改成读写。）
+#   3) 为适配“Pages 尚未启用”的 fork，给 configure-pages 增加 enablement: true，让工作流尝试自动启用 Pages。
 #
-# ⚠️NOTICE: Do NOT add `on: schedule` cron triggers in forked repositories.
-# Publish generated results only through a Pages artifact, a per-run release, or an external endpoint; never commit them to Git.
-# Use Docker, the CLI, the GUI, or external object storage for frequent or scheduled runs.
+# 生成结果绝不提交回 Git：结果只通过 Pages 部署，仓库里不留任何跑出来的文件。
+#
+# ⚠️注意：上游明确不建议在 fork 中加定时任务（cron），本 fork 是有意为之——只为拥有一个每天自动刷新的自有订阅地址。
+# 副作用：每次运行会更新一次 Pages 站点；公开仓库若连续 60 天没有任何提交，GitHub 会自动停用定时工作流，
+# 届时在 Actions 页面点一下 Enable workflow 即可恢复。
+#
+# ⚠️NOTICE: This is a fork-local rewrite of upstream main.yml. It adds a daily cron trigger, removes the
+# per-run GitHub Release and the artifact hand-off, and publishes results only through GitHub Pages.
+# Generated results are never committed back to Git. Upstream advises against cron in forks; this fork
+# accepts that trade-off deliberately.
 
 on:
   workflow_dispatch:
+  schedule:
+    # 每天 04:17（北京时间 UTC+8）= 前一天 20:17 UTC。
+    # GitHub 的 cron 一律按 UTC 解释，且官方建议避开整点（整点排队最拥堵），所以取 :17。
+    # 换算法：北京时间 = UTC + 8。想改成北京时间 06:30，就用 '30 22 * * *'（UTC 前一天 22:30）。
+    - cron: '17 20 * * *'
 
 permissions:
   contents: read
@@ -29,8 +44,6 @@ jobs:
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       pages_base_url: ${{ steps.generate.outputs.pages_base_url }}
-      release_tag: ${{ steps.release.outputs.tag }}
-      release_title: ${{ steps.release.outputs.title }}
     steps:
       - name: Checkout source and configuration
         uses: actions/checkout@v6
@@ -40,6 +53,9 @@ jobs:
       - name: Configure GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
+        with:
+          # fork 里 Pages 可能还没启用，交给它自己开；已启用时此项无副作用。
+          enablement: true
 
       - name: Load upstream configuration
         if: github.repository_owner == 'Guovin'
@@ -59,7 +75,7 @@ jobs:
           cp -a config/. "$RUNNER_TEMP/iptv-config-before/"
 
       - name: Remove generated files from the checkout
-        run: rm -rf -- output release-assets
+        run: rm -rf -- output result-assets pages-site
 
       - name: Restore result history
         id: restore-state
@@ -96,25 +112,20 @@ jobs:
           echo "pages_base_url=$pages_base_url" >> "$GITHUB_OUTPUT"
           IPTV_API_ARTIFACT_BASE_URL="$pages_base_url" pipenv run dev
 
-      - name: Create release metadata
-        id: release
+      - name: Create generation timestamp
+        id: stamp
         run: |
-          mapfile -t release_metadata < <(
-            pipenv run python -c 'from scripts.publish_results import build_release_metadata; from utils.config import config; metadata = build_release_metadata(config.time_zone); print(metadata["tag"]); print(metadata["title"]); print(metadata["generated_at"])'
-          )
-          echo "tag=${release_metadata[0]}" >> "$GITHUB_OUTPUT"
-          echo "title=${release_metadata[1]}" >> "$GITHUB_OUTPUT"
-          echo "generated_at=${release_metadata[2]}" >> "$GITHUB_OUTPUT"
+          generated_at="$(pipenv run python -c 'from scripts.publish_results import build_release_metadata; from utils.config import config; print(build_release_metadata(config.time_zone)["generated_at"])')"
+          echo "generated_at=$generated_at" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare public release assets
+      - name: Prepare Pages site
         id: assets
         run: |
           final_file="$(pipenv run python -c 'from utils.config import config; print(config.final_file)')"
           pipenv run python scripts/publish_results.py \
             --final-file "$final_file" \
-            --destination release-assets \
-            --generated-at "${{ steps.release.outputs.generated_at }}" \
-            --release-tag "${{ steps.release.outputs.tag }}" \
+            --destination result-assets \
+            --generated-at "${{ steps.stamp.outputs.generated_at }}" \
             --pages-destination pages-site \
             --pages-base-url "${{ steps.generate.outputs.pages_base_url }}"
           echo "final_file=$final_file" >> "$GITHUB_OUTPUT"
@@ -123,14 +134,6 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: pages-site
-
-      - name: Upload release artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: playlist-release-assets-${{ steps.release.outputs.tag }}
-          path: release-assets
-          if-no-files-found: error
-          retention-days: 1
 
       - name: Report non-persistent configuration changes
         run: |
@@ -168,44 +171,29 @@ jobs:
       - name: Add subscription links to summary
         env:
           PAGES_BASE: ${{ steps.generate.outputs.pages_base_url }}
-          RELEASE_BASE: https://github.com/${{ github.repository }}/releases/download/${{ steps.release.outputs.tag }}
         run: |
           {
             echo "### Published playlist"
             echo
-            echo "在线链接 / Online links"
+            echo "在线订阅链接 / Online subscription links"
             echo "- Pages TXT: $PAGES_BASE/result.txt"
-            if [[ -f release-assets/result.m3u ]]; then
+            if [[ -f result-assets/result.m3u ]]; then
               echo "- Pages M3U: $PAGES_BASE/result.m3u"
             fi
-            if [[ -f release-assets/epg.gz ]]; then
+            if [[ -f result-assets/epg.gz ]]; then
               echo "- Pages EPG: $PAGES_BASE/epg.gz"
             fi
             echo
-            echo "下载链接 / Download links"
-            echo "- Pages result page (preview/download): $PAGES_BASE"
-            echo "- Release TXT: $RELEASE_BASE/result.txt"
-            if [[ -f release-assets/result.m3u ]]; then
-              echo "- Release M3U: $RELEASE_BASE/result.m3u"
-            fi
-            if [[ -f release-assets/epg.gz ]]; then
-              echo "- Release EPG: $RELEASE_BASE/epg.gz"
-            fi
-            if [[ -f release-assets/log.log ]]; then
-              echo "- Release runtime log: $RELEASE_BASE/log.log"
-            fi
-            if [[ -f release-assets/result.log ]]; then
-              echo "- Release result log: $RELEASE_BASE/result.log"
-            fi
-            if [[ -f release-assets/unmatch.log ]]; then
-              echo "- Release unmatched channels: $RELEASE_BASE/unmatch.log"
+            echo "结果页 / Result page (preview & download): $PAGES_BASE"
+            if [[ -f result-assets/unmatch.log ]]; then
+              echo "- Unmatched channels: $PAGES_BASE/unmatch.log"
             fi
             echo
-            echo "Generated from \`${{ steps.assets.outputs.final_file }}\` without creating a Git commit."
+            echo "Generated from \`${{ steps.assets.outputs.final_file }}\` without creating a Git commit or a GitHub Release."
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-pages:
-    needs: [generate, publish-release]
+    needs: [generate]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -219,53 +207,3 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-  publish-release:
-    needs: generate
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Download release artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: playlist-release-assets-${{ needs.generate.outputs.release_tag }}
-          path: release-assets
-
-      - name: Publish playlist release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PAGES_BASE: ${{ needs.generate.outputs.pages_base_url }}
-          RELEASE_TAG: ${{ needs.generate.outputs.release_tag }}
-          RELEASE_TITLE: ${{ needs.generate.outputs.release_title }}
-          SOURCE_SHA: ${{ needs.generate.outputs.source_sha }}
-        run: |
-          release_title="$RELEASE_TITLE"
-          pages_link="<a href=\"$PAGES_BASE\" target=\"_blank\" rel=\"noopener noreferrer\">打开 GitHub Pages 结果页面 / Open GitHub Pages results page</a>"
-          printf -v release_notes '%s\n\n%s\n\n%s' \
-            "手动生成的 IPTV 结果。GitHub Pages 页面提供在线订阅地址与预览，下载按钮指向本次 Release 的结果文件和日志附件。" \
-            "Manually generated IPTV results. The GitHub Pages page provides subscription URLs and previews; its Download buttons point to this Release's result files and logs." \
-            "$pages_link"
-          if [[ "$GITHUB_REPOSITORY" == "Guovin/iptv-api" ]]; then
-            printf -v release_notes '%s\n\n%s\n\n%s' \
-              "主仓库 Pages 页面提供订阅地址与预览，下载按钮指向本次 Release；其结果和日志仅用于功能测试，不保证内容完整性、可用性或持续更新。实际使用请 [Fork 项目](https://github.com/Guovin/iptv-api/fork) 并运行自己的工作流。" \
-              "The upstream Pages site provides subscription URLs and previews, with Download buttons pointing to this Release. Its results and logs are for functional testing only. Content completeness, availability, and continued updates are not guaranteed. For actual use, [Fork the project](https://github.com/Guovin/iptv-api/fork) and run your own workflow." \
-              "$pages_link"
-          fi
-
-          mapfile -d '' local_assets < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
-          gh release create "$RELEASE_TAG" "${local_assets[@]}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" \
-            --title "$release_title" \
-            --notes "$release_notes" \
-            --prerelease
-
-          find release-assets -maxdepth 1 -type f -printf '%f\n' | sort > /tmp/local-assets.txt
-          gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[].name' | sort > /tmp/remote-assets.txt
-          diff -u /tmp/local-assets.txt /tmp/remote-assets.txt
