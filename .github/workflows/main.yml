@@ -18,7 +18,6 @@ concurrency:
   group: playlist-release-${{ github.repository }}
   cancel-in-progress: false
 jobs:
-  # 1. 生成任务（你原来的生成逻辑，最后加上正确的通用上传）
   generate:
     runs-on: ubuntu-latest
     outputs:
@@ -30,17 +29,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # 这里保留你原来生成文件和检查是否有更新的代码（比如 id: check 的那几步）
-      # ... (你的原有生成逻辑) ...
+      # === 这里保留你原来的生成逻辑（运行脚本、检查变化等）===
 
-      # 【修复点】：使用通用的 upload-artifact，并统一命名为 generated-outputs
       - name: Upload generated outputs
         uses: actions/upload-artifact@v4
         with:
           name: generated-outputs
           path: output
 
-   # 2. 部署到 GitHub Pages
   deploy:
     needs: generate
     runs-on: ubuntu-latest
@@ -51,13 +47,18 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # 注意：上面那个 Download 的步骤已经被我们彻底删掉了！
-      
+      # 【修复】：必须下载 generate 任务上传的 artifact！
+      - name: Download generated outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-outputs
+          path: output
+
       - name: Setup Pages
-        uses: actions/configure-pages@v5  # 升级到 v5
+        uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4  # 升级到 v4，不要用 v3！
+        uses: actions/upload-pages-artifact@v4
         with:
           path: output
 
@@ -65,18 +66,21 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-
-  # 3. 发布 Release
   publish-release:
     if: needs.generate.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [generate]
-    # 【关键权限】：赋予创建 Release 的权限
     permissions:
       actions: read
       contents: write
     steps:
+      # 【修复】：必须下载 generate 任务上传的 artifact！
+      - name: Download generated outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-outputs
+          path: release-assets
 
       - name: Create GitHub Release
         env:
