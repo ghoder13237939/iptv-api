@@ -1,95 +1,41 @@
-name: Generate playlist manually
+name: Update IPTV
 
-# ⚠️注意：请不要在 fork 的仓库中添加 `on: schedule` 定时任务（cron）。
-# 生成结果只能通过 Pages Artifact、每次运行独立的 Release 或外部端点发布，不得提交回 Git。
-# 如需要频繁更新或定时执行，请使用 Docker、命令行、GUI 或外部对象存储。
-#
-# ⚠️NOTICE: Do NOT add `on: schedule` cron triggers in forked repositories.
-# Publish generated results only through a Pages artifact, a per-run release, or an external endpoint; never commit them to Git.
-# Use Docker, the CLI, the GUI, or external object storage for frequent or scheduled runs.
 on:
   schedule:
-    - cron: '0 22,10 * * *'  # 每天北京时间 6:00 和 18:00 自动运行
+    - cron: '0 22 * * *'
+    - cron: '0 10 * * *'
   workflow_dispatch:
-permissions:
-  contents: write
 
-concurrency:
-  group: playlist-release-${{ github.repository }}
-  cancel-in-progress: false
 jobs:
-  generate:
+  update:
     runs-on: ubuntu-latest
-    outputs:
-      has_changes: ${{ steps.check.outputs.has_changes }}
-      release_tag: ${{ steps.check.outputs.release_tag }}
     steps:
-      - name: Checkout repository
+      - name: 检出代码
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # === 这里保留你原来的生成逻辑（运行脚本、检查变化等）===
-
-      - name: Upload generated outputs
-        uses: actions/upload-artifact@v4
+      - name: 配置 Python 环境
+        uses: actions/setup-python@v5
         with:
-          name: generated-outputs
-          path: output
+          python-version: '3.11'
 
-  deploy:
-    needs: generate
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      # 【修复】：必须下载 generate 任务上传的 artifact！
-      - name: Download generated outputs
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-outputs
-          path: output
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install pipenv
+          pipenv install --dev
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
+      - name: 运行直播源更新
+        run: |
+          pipenv run dev
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: output
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-  publish-release:
-    if: needs.generate.outputs.has_changes == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [generate]
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      # 【修复】：必须下载 generate 任务上传的 artifact！
-      - name: Download generated outputs
-        uses: actions/download-artifact@v4
-        with:
-          name: generated-outputs
-          path: release-assets
-
-      - name: Create GitHub Release
+      - name: 提交结果到仓库
+        run: |
+          git config --local user.email "actions@github.com"
+          git config --local user.name "GitHub Actions"
+          git add output/
+          git commit -m "自动更新直播源"
+          git push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd release-assets
-          gh release create "${{ needs.generate.outputs.release_tag }}" ./* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "📺 直播源自动更新 $(date +'%Y-%m-%d %H:%M')" \
-            --notes-file /tmp/notes.md \
-            --prerelease
